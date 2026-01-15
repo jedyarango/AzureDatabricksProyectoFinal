@@ -1,0 +1,100 @@
+resources:
+  jobs:
+    Pipeline_ELT_Compras:
+      name: Pipeline ELT Compras
+      tasks:
+        - task_key: Bronze_Layer
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT Compras/01_bronze_layer
+            source: WORKSPACE
+        - task_key: Calidad_Bronze_Layer
+          depends_on:
+            - task_key: Bronze_Layer
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT
+              Compras/01_bronze_calidad
+            source: WORKSPACE
+        - task_key: Validar_Calidad_BL
+          depends_on:
+            - task_key: Calidad_Bronze_Layer
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.Calidad_Bronze_Layer.values.estado}}"
+            right: Validacion Exitosa
+        - task_key: Silver_Layer
+          depends_on:
+            - task_key: Validar_Calidad_BL
+              outcome: "true"
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT Compras/02_silver_layer
+            base_parameters:
+              fecha_carga: "{{job.trigger.time.iso_date}}"
+            source: WORKSPACE
+        - task_key: Calidad_Silver_Layer
+          depends_on:
+            - task_key: Silver_Layer
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT
+              Compras/02_silver_calidad
+            source: WORKSPACE
+        - task_key: Correo_Calidad_Bronze
+          depends_on:
+            - task_key: Validar_Calidad_BL
+              outcome: "false"
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT
+              Compras/Correos/Notificar Problemas Calidad
+            base_parameters:
+              lista_detalle: "{{tasks.Calidad_Bronze_Layer.values.detalle}}"
+            source: WORKSPACE
+        - task_key: Validar_Calidad_SL
+          depends_on:
+            - task_key: Calidad_Silver_Layer
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.Calidad_Silver_Layer.values.estado}}"
+            right: Validacion Exitosa
+        - task_key: Gold_Layer
+          depends_on:
+            - task_key: Validar_Calidad_SL
+              outcome: "true"
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT Compras/03_gold_layer
+            source: WORKSPACE
+        - task_key: Enviar_Correo_Error
+          depends_on:
+            - task_key: Gold_Layer
+          run_if: AT_LEAST_ONE_FAILED
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT
+              Compras/Correos/Notificar Ejecucion con Errores
+            source: WORKSPACE
+        - task_key: Enviar_Correo_Success
+          depends_on:
+            - task_key: Gold_Layer
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT
+              Compras/Correos/Notificar Ejecucion Exitosa
+            base_parameters:
+              mensaje: El ETL ha terminado de manera exitosa!
+            source: WORKSPACE
+        - task_key: Correo_Calidad_Silver
+          depends_on:
+            - task_key: Validar_Calidad_SL
+              outcome: "false"
+          notebook_task:
+            notebook_path: /Workspace/Users/jorge_y13@hotmail.com/ELT
+              Compras/Correos/Notificar Problemas Calidad
+            base_parameters:
+              lista_detalle: "{{tasks.Calidad_Silver_Layer.values.detalle}}"
+            source: WORKSPACE
+      queue:
+        enabled: true
+      parameters:
+        - name: fechar_corte
+          default: 2025-06-30
+        - name: send_to
+          default: jorge_y13@hotmail.com
+        - name: tipo_carga
+          default: Incremental
+      performance_target: PERFORMANCE_OPTIMIZED
